@@ -54,7 +54,7 @@ No cloud, no Kamoer account, no changes to the pump.
 
 ## How it works
 
-The bridge connects only when there's a command, sends it, confirms the pump started, and disconnects after a few seconds idle, the same way the Kamoer app does. An ESP32-C6 shares one radio between Wi-Fi and Bluetooth and can't hold a constant link to this pump; short sessions are reliable. Doses run on the pump itself once started.
+The bridge connects only when there's a command, sends it, confirms the pump started, and disconnects after a few seconds idle, the same way the Kamoer app does. A connection that fails is retried up to 3 times before the pump is reported unreachable, and a reconnect to Home Assistant only triggers a pump check if the pump hasn't been reached in the last 10 minutes. An ESP32-C6 shares one radio between Wi-Fi and Bluetooth and can't hold a constant link to this pump; short sessions are reliable. Doses run on the pump itself once started.
 
 Home Assistant actions exposed by the bridge:
 
@@ -65,6 +65,11 @@ Home Assistant actions exposed by the bridge:
 | `esphome.sentinel_x1_ble_stop` | — |
 | `esphome.sentinel_x1_ble_calibrate` | `measured_ml` (volume from a 10 s run) |
 | `esphome.sentinel_x1_ble_refresh` | — (sync clock, read calibration) |
+| `esphome.sentinel_x1_ble_roll_call` | — (pump beeps and flashes so you can find it) |
+
+## Status page
+
+The bridge serves a read-only status page at `http://sentinel-x1-ble.local` (or the bridge's IP address). It shows whether the pump is reachable, whether it's dosing, the last result and last contact, the pump's clock and drift, the calibrated flow rate, and the bridge's uptime, Wi-Fi signal and last reset reason. It has no controls. The page talks to the bridge over Wi-Fi only, so opening it doesn't use or block the Bluetooth link to the pump. The same diagnostics appear in Home Assistant.
 
 ## Limits
 

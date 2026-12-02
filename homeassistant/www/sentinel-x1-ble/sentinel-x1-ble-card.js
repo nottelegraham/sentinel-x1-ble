@@ -1,7 +1,7 @@
 /* Sentinel X1 BLE \u00b7 Lovelace card for the Kamoer X1 (Bluetooth) dosing package.
  * type: custom:sentinel-x1-ble-card
  * Front end only: every control calls the helpers/scripts in packages/sentinel_x1_ble.yaml. */
-const SXB_VERSION = '1.1.4';
+const SXB_VERSION = '1.1.5';
 
 // ---- Blue Sentinel X1 icon: "sentinel:x1ble" (same shield as the Pro-T, blue) ----------------
 window.customIcons = window.customIcons || {};
@@ -497,9 +497,9 @@ class SentinelX1BleCard extends HTMLElement {
           `Priming pumps about ${flow > 0 ? fmt(flow * sec / 60, 1) : '?'} mL. Put the outlet tube in a cup first, unless you mean it to go into the tank. Priming is not counted as dosing.`,
           'Start priming', () => this.press('prime', S('x1ble_prime')));
       }
-      case 'rollcall': return this.press('rollcall', () => this.call('button', 'press', {entity_id: 'button.sentinel_x1_ble_roll_call'}));
+      case 'rollcall': return this.press('rollcall', () => this.call('esphome', 'sentinel_x1_ble_roll_call'));
       case 'resync': return this.press('resync', S('x1ble_pump_resync'));
-      case 'clockcheck': return this.press('clockcheck', () => this.call('button', 'press', {entity_id: 'button.sentinel_x1_ble_refresh'}));
+      case 'clockcheck': return this.press('clockcheck', () => this.call('esphome', 'sentinel_x1_ble_refresh'));
       case 'refill': return this.ask('Mark the container as refilled?',
         `This resets the container to full (${fmt(this.n(E.csize), 0)} mL). Only confirm after you have actually refilled it.`,
         'Yes, it\u2019s refilled', () => this.press('refill', S('x1ble_refill')));

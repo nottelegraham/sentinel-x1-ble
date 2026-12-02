@@ -50,7 +50,7 @@ customElements.define('ha-icon', HaIcon);
 /* Sentinel X1 BLE \u00b7 Lovelace card for the Kamoer X1 (Bluetooth) dosing package.
  * type: custom:sentinel-x1-ble-card
  * Front end only: every control calls the helpers/scripts in packages/sentinel_x1_ble.yaml. */
-const SXB_VERSION = '1.1.4';
+const SXB_VERSION = '1.1.5';
 
 // ---- Blue Sentinel X1 icon: "sentinel:x1ble" (same shield as the Pro-T, blue) ----------------
 window.customIcons = window.customIcons || {};
@@ -546,9 +546,9 @@ class SentinelX1BleCard extends HTMLElement {
           `Priming pumps about ${flow > 0 ? fmt(flow * sec / 60, 1) : '?'} mL. Put the outlet tube in a cup first, unless you mean it to go into the tank. Priming is not counted as dosing.`,
           'Start priming', () => this.press('prime', S('x1ble_prime')));
       }
-      case 'rollcall': return this.press('rollcall', () => this.call('button', 'press', {entity_id: 'button.sentinel_x1_ble_roll_call'}));
+      case 'rollcall': return this.press('rollcall', () => this.call('esphome', 'sentinel_x1_ble_roll_call'));
       case 'resync': return this.press('resync', S('x1ble_pump_resync'));
-      case 'clockcheck': return this.press('clockcheck', () => this.call('button', 'press', {entity_id: 'button.sentinel_x1_ble_refresh'}));
+      case 'clockcheck': return this.press('clockcheck', () => this.call('esphome', 'sentinel_x1_ble_refresh'));
       case 'refill': return this.ask('Mark the container as refilled?',
         `This resets the container to full (${fmt(this.n(E.csize), 0)} mL). Only confirm after you have actually refilled it.`,
         'Yes, it\u2019s refilled', () => this.press('refill', S('x1ble_refill')));
@@ -839,10 +839,10 @@ console.info(`%c SENTINEL-X1-BLE %c ${SXB_VERSION} `, `background:${SXB_BLUE};co
     else if (domain === 'input_select') S[id].state = data.option;
     else if (domain === 'input_text') S[id].state = data.value;
     else if (domain === 'input_datetime') { const [h, m] = data.time.split(':').map(Number); S[id] = {state: data.time, attributes: {timestamp: h * 3600 + m * 60}}; }
-    else if (domain === 'button' && service === 'press' && data.entity_id === 'button.sentinel_x1_ble_refresh') {
+    else if (domain === 'esphome' && service === 'sentinel_x1_ble_refresh') {
       if (contact()) { const t = new Date(); S['sensor.sentinel_x1_ble_pump_clock'] = {keepTs: true, state: new Date(now().getTime() + 1000).toISOString(), last_updated: t.toISOString()};
         S['sensor.sentinel_x1_ble_pump_clock_drift'].state = '1'; toast('Pump clock checked: in sync'); } }
-    else if (domain === 'button' && service === 'press') { if (contact()) toast('Find pump: the pump beeps and flashes its light'); }
+    else if (domain === 'esphome' && service === 'sentinel_x1_ble_roll_call') { if (contact()) toast('Find pump: the pump beeps and flashes its light'); }
     else if (domain === 'script') {
       const p = n('input_number.x1ble_prime_s');
       switch (service) {

@@ -47,6 +47,9 @@ api:
     - action: refresh
       then:
         - script.execute: housekeeping
+    - action: roll_call
+      then:
+        - script.execute: roll_call
     - action: write_schedule
       variables:
         times: int[]
@@ -56,6 +59,7 @@ api:
             id: write_schedule
             times: !lambda 'std::vector<int> v; for (size_t i = 0; i < times.size(); i++) v.push_back(times[i]); return v;'
             tenths: !lambda 'std::vector<int> v; for (size_t i = 0; i < tenths.size(); i++) v.push_back(tenths[i]); return v;'
+  reboot_timeout: 30min
   encryption:
     key: !secret sentinel_x1_ble_api_key
 
@@ -63,12 +67,24 @@ ota:
   - platform: esphome
 
 wifi:
+  power_save_mode: light   # needed when Wi-Fi and Bluetooth share the C6 radio
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   ap:
     ssid: "Sentinel X1 BLE Fallback"
 
 captive_portal:
+
+# Read-only status page at http://<device>.local (sensors only, no controls).
+web_server:
+  port: 80
+  version: 3
+  local: true
+  log: false
+  ota: false   # no firmware upload from the status page
+
+debug:
+  update_interval: 5min
 
 # ---- Sentinel X1 BLE: Kamoer X1 Modbus-over-BLE bridge  ----
 # Connect-on-demand: the link is opened for each command and closed when idle, like the
@@ -78,7 +94,12 @@ time:
     id: ha_time
     on_time_sync:
       then:
-        - script.execute: housekeeping
+        # Fires on every reconnect to HA: only talk to the pump if it wasn't reached in the last 10 min.
+        - if:
+            condition:
+              lambda: return id(last_ok_ms) == 0 || millis() - id(last_ok_ms) > 600000;
+            then:
+              - script.execute: housekeeping
 
 esp32_ble_tracker:
   scan_parameters:
@@ -95,6 +116,12 @@ ble_client:
         - lambda: id(link_ready) = false;
 
 globals:
+  - id: link_tries
+    type: int
+    initial_value: '0'
+  - id: last_ok_ms
+    type: uint32_t
+    initial_value: '0'
   - id: link_ready
     type: bool
     initial_value: 'false'
@@ -148,26 +175,35 @@ script:
           then:
             - ble_client.disconnect: x1
 
-  # Open the link (or fail after 20 s). Callers check id(link_ready) afterwards.
+  # Open the link: up to 3 attempts (15 s each, 3 s apart). Callers check id(link_ready) afterwards.
   - id: ensure_link
     mode: queued
     then:
       - script.stop: link_idle
-      - script.execute: link_up
-      - wait_until:
+      - lambda: id(link_tries) = 0;
+      - while:
           condition:
-            lambda: return id(link_ready);
-          timeout: 20s
-      - if:
-          condition:
-            lambda: return !id(link_ready);
+            lambda: return !id(link_ready) && id(link_tries) < 3;
           then:
-            # connect attempt never completed: cancel it so the next try starts clean
-            - script.stop: link_up
-            - ble_client.disconnect: x1
+            - lambda: id(link_tries) += 1;
+            - script.execute: link_up
+            - wait_until:
+                condition:
+                  lambda: return id(link_ready);
+                timeout: 15s
+            - if:
+                condition:
+                  lambda: return !id(link_ready);
+                then:
+                  # attempt never completed: cancel it so the next try starts clean
+                  - script.stop: link_up
+                  - ble_client.disconnect: x1
+                  - lambda: ESP_LOGW("x1", "Pump connect attempt %d of 3 failed", id(link_tries));
+                  - delay: 3s
       - lambda: |-
           id(pump_reachable).publish_state(id(link_ready));
           if (id(link_ready)) {
+            id(last_ok_ms) = millis();
             auto t = id(ha_time).now();
             if (t.is_valid()) id(last_contact).publish_state(t.strftime("%Y-%m-%dT%H:%M:%S%z"));
           } else {
@@ -571,6 +607,14 @@ sensor:
     accuracy_decimals: 1
     icon: mdi:water-pump
 
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
 binary_sensor:
   - platform: template
     id: pump_reachable
@@ -582,6 +626,10 @@ binary_sensor:
     device_class: running
 
 text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Last reset reason"
+      entity_category: diagnostic
   - platform: template
     id: pump_clock
     name: "Pump clock"
@@ -599,16 +647,19 @@ text_sensor:
 button:
   - platform: template
     name: "Stop"
+    internal: true   # HA uses the API action; keeps the status page read-only
     icon: mdi:stop-circle
     on_press:
       - script.execute: stop_motor
   - platform: template
     name: "Roll call"
+    internal: true   # HA uses the API action; keeps the status page read-only
     icon: mdi:bell-ring
     on_press:
       - script.execute: roll_call
   - platform: template
     name: "Refresh"
+    internal: true   # HA uses the API action; keeps the status page read-only
     icon: mdi:refresh
     entity_category: diagnostic
     on_press:
